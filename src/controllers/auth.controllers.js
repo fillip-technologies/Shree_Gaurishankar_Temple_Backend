@@ -31,6 +31,7 @@ const sanitizeUser = (user) => {
   delete userData.refreshToken;
   delete userData.sessionId;
   delete userData.trustedDevices;
+  delete userData.sessions;
   delete userData.loginOtp;
   delete userData.otpExpiry;
   return userData;

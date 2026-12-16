@@ -10,11 +10,16 @@ import jwt from "jsonwebtoken";
 const hashValue = (value) =>
   crypto.createHash("sha256").update(String(value)).digest("hex");
 
+// Most devices an admin can be logged in on at once; the least recently
+// created sessions are dropped beyond this.
+const MAX_SESSIONS_PER_ADMIN = 10;
+
+// Starts a session for one device. Other devices' sessions stay valid; an
+// earlier session on the same device is replaced.
 const issueSession = async (user, { deviceHash, userAgent, ip }) => {
-  user.sessionId = crypto.randomUUID();
-  const accessToken = user.generateAccessToken();
-  const refreshToken = user.generateRefreshToken();
-  user.refreshToken = refreshToken;
+  const sessionId = crypto.randomUUID();
+  const accessToken = user.generateAccessToken(sessionId);
+  const refreshToken = user.generateRefreshToken(sessionId);
 
   if (deviceHash) {
     const existing = user.trustedDevices.find(
@@ -33,6 +38,29 @@ const issueSession = async (user, { deviceHash, userAgent, ip }) => {
   }
 
   await user.save({ validateBeforeSave: false });
+
+  await Admin.updateOne(
+    { _id: user._id },
+    { $pull: { sessions: { deviceHash } } },
+  );
+  await Admin.updateOne(
+    { _id: user._id },
+    {
+      $push: {
+        sessions: {
+          $each: [
+            {
+              sessionId,
+              deviceHash,
+              refreshTokenHash: hashValue(refreshToken),
+            },
+          ],
+          $slice: -MAX_SESSIONS_PER_ADMIN,
+        },
+      },
+    },
+  );
+
   return { user, accessToken, refreshToken };
 };
 
@@ -255,20 +283,34 @@ export const refreshTokenService = async (inComingRefreshToken) => {
       envConfig.REFRESH_TOKEN_SECRET,
     );
 
-    const admin = await Admin.findById(decoded._id).select(
-      "+refreshToken +sessionId",
-    );
+    if (!decoded.sessionId)
+      throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Login session Expired");
+
+    const admin = await Admin.findById(decoded._id).select("+sessions");
 
     if (!admin) throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Not Authorized");
 
-    if (admin.refreshToken !== inComingRefreshToken)
+    const session = admin.sessions.find(
+      (s) => s.sessionId === decoded.sessionId,
+    );
+    if (
+      !session ||
+      session.refreshTokenHash !== hashValue(inComingRefreshToken)
+    )
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Login session Expired");
 
-    const accessToken = admin.generateAccessToken();
-    const refreshToken = admin.generateRefreshToken();
+    const accessToken = admin.generateAccessToken(decoded.sessionId);
+    const refreshToken = admin.generateRefreshToken(decoded.sessionId);
 
-    admin.refreshToken = refreshToken;
-    await admin.save({ validateBeforeSave: false });
+    await Admin.updateOne(
+      { _id: admin._id, "sessions.sessionId": decoded.sessionId },
+      {
+        $set: {
+          "sessions.$.refreshTokenHash": hashValue(refreshToken),
+          "sessions.$.lastUsedAt": new Date(),
+        },
+      },
+    );
     return {
       accessToken,
       refreshToken,

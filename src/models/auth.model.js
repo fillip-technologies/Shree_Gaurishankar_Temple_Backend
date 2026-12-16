@@ -63,9 +63,26 @@ const adminSchema = new mongoose.Schema(
       unique: true,
       minlength: [6, "Password must be atleast 6 characters long"],
     },
+    // Legacy single-session field, superseded by `sessions`. Kept (hidden) so
+    // old documents never leak it in responses.
     sessionId: {
       type: String,
       default: null,
+      select: false,
+    },
+    // One entry per logged-in device, so a login on one device does not log
+    // out the others. The refresh token is stored only as a hash.
+    sessions: {
+      type: [
+        {
+          sessionId: { type: String, required: true },
+          deviceHash: { type: String, required: true },
+          refreshTokenHash: { type: String, required: true },
+          createdAt: { type: Date, default: Date.now },
+          lastUsedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
       select: false,
     },
     trustedDevices: {
@@ -80,6 +97,7 @@ const adminSchema = new mongoose.Schema(
       default: [],
       select: false,
     },
+    // Legacy single-session field, superseded by `sessions`.
     refreshToken: {
       type: String,
       select: false,
@@ -110,9 +128,9 @@ adminSchema.pre("save", async function () {
 adminSchema.methods.comparePassword = function (password) {
   return bcrypt.compare(password, this.password);
 };
-adminSchema.methods.generateAccessToken = function () {
+adminSchema.methods.generateAccessToken = function (sessionId) {
   return jwt.sign(
-    { _id: this._id, email: this.email, role: this.role , sessionId: this.sessionId},
+    { _id: this._id, email: this.email, role: this.role, sessionId },
     envConfig.ACCESS_TOKEN_SECRET,
     {
       expiresIn: envConfig.ACCESS_TOKEN_EXPIRES_IN,
@@ -120,9 +138,9 @@ adminSchema.methods.generateAccessToken = function () {
   );
 };
 
-adminSchema.methods.generateRefreshToken = function () {
+adminSchema.methods.generateRefreshToken = function (sessionId) {
   return jwt.sign(
-    { _id: this._id, email: this.email },
+    { _id: this._id, email: this.email, sessionId },
     envConfig.REFRESH_TOKEN_SECRET,
     { expiresIn: envConfig.REFRESH_TOKEN_EXPIRES_IN },
   );
