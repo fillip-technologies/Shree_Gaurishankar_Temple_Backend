@@ -10,10 +10,15 @@ export const verifyJWT = async (req, res, next) => {
     if (!token || token.trim() === "")
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Not authorized");
     const decoded = jwt.verify(token, envConfig.ACCESS_TOKEN_SECRET);
-    const user = await Admin.findById(decoded._id).select("+sessionId");
-    if (!user) throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Not authorized");
-
-    if (user.sessionId !== decoded.sessionId)
+    // The session must still exist for this admin (it is removed when the
+    // same device logs in again or the oldest sessions are trimmed).
+    const hasSession =
+      decoded.sessionId &&
+      (await Admin.exists({
+        _id: decoded._id,
+        "sessions.sessionId": decoded.sessionId,
+      }));
+    if (!hasSession)
       throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Not authorized");
     req.user = decoded;
     next();
