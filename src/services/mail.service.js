@@ -29,6 +29,11 @@ export const generateAndSendOtp = async (admin) => {
 
   await admin.save({ validateBeforeSave: false });
 
+  // Dev only: print the OTP so local logins work without a real inbox.
+  if (process.env.NODE_ENV !== "production") {
+    console.log(`[DEV] Login OTP for ${admin.email}: ${otp}`);
+  }
+
   try {
     await sendMail({
       name: admin.fullname,
@@ -36,6 +41,12 @@ export const generateAndSendOtp = async (admin) => {
       otp,
     });
   } catch (error) {
+    // Dev only: keep the OTP (printed above) usable even if SMTP fails.
+    if (process.env.NODE_ENV !== "production") {
+      console.warn(`[DEV] OTP email failed (${error.message}); use the OTP printed above.`);
+      return true;
+    }
+
     admin.loginOtp = undefined;
     admin.otpExpiry = undefined;
 

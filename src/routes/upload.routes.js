@@ -11,13 +11,7 @@ import { upload } from "../middlewares/multer.middleware.js";
 
 const uploadRouter = express.Router();
 
-uploadRouter.post(
-  "/shringar",
-  verifyJWT,
-  upload.single("file"),
-  shringarUpload,
-);
-
+uploadRouter.post("/shringar",verifyJWT,upload.single("file"),shringarUpload,);
 uploadRouter.post("/gallery", verifyJWT, upload.single("file"), galleryUpload);
 
 uploadRouter.get("/shringar", fetchShringar);

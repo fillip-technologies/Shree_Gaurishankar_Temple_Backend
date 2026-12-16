@@ -47,6 +47,17 @@ export const loginService = async ({ email, password, deviceId, userAgent, ip })
   if (!isPasswordCorrect)
     throw new ApiError(HTTP_STATUS.UNAUTHORIZED, "Invalid email or password");
 
+  // Temporary switch: DISABLE_LOGIN_OTP=true in .env skips email OTP entirely.
+  if (process.env.DISABLE_LOGIN_OTP === "true") {
+    const id = deviceId || crypto.randomUUID();
+    const session = await issueSession(user, {
+      deviceHash: hashValue(id),
+      userAgent,
+      ip,
+    });
+    return { requiresOtp: false, deviceId: id, ...session };
+  }
+
   const deviceHash = deviceId ? hashValue(deviceId) : null;
   const isTrustedDevice =
     deviceHash && user.trustedDevices.some((d) => d.deviceHash === deviceHash);
